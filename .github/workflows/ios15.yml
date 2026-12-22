@@ -7,6 +7,10 @@ permissions:
   contents: read
   actions: write
 
+concurrency:
+  group: ios15-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   HXCPP_COMPILE_CACHE: ${{ github.workspace }}/.hxcpp_cache
   HXCPP_FAST_LINK: '1'
@@ -17,7 +21,7 @@ env:
 jobs:
   ios15:
     name: iOS 15 unsigned IPA
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 360
     steps:
       - name: Checkout

@@ -984,7 +984,7 @@ class Project extends HXProject
     {
       config.set("ios.non-exempt-encryption", "false");
       config.set("ios.team-id", IOS_TEAM_ID);
-      config.set("ios.deployment", "16.0");
+      config.set("ios.deployment", "15.0");
     }
   }
 

@@ -1,0 +1,107 @@
+name: iOS 15 IPA (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  HXCPP_COMPILE_CACHE: ${{ github.workspace }}/.hxcpp_cache
+  HXCPP_FAST_LINK: '1'
+  HXCPP_SLOWEST: '15'
+  HXCPP_MEM_PER_JOB_MB: 1200
+  HXCPP_COMPILE_RETRIES: '2'
+
+jobs:
+  ios15:
+    name: iOS 15 unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Select newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode/Contents/Developer"; fi
+          xcodebuild -version
+          major=$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)
+          if [ "${major:-0}" -lt 26 ]; then
+            echo "IOS_EXTRA_FLAGS=-DNO_FEATURE_MOBILE_AGESIGNALS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Setup MultiSlice
+        id: setup
+        uses: ./.github/actions/setup-multislice
+        with:
+          platform: ios
+          cache-group: macos
+
+      - name: Use prebuilt Lime
+        id: prebuilt-lime
+        uses: ./.github/actions/prebuilt-lime
+        with:
+          ndll: MacArm64 iPhone
+
+      - name: Restore Lime ndll cache
+        if: steps.prebuilt-lime.outputs.ready != 'true'
+        id: cache-lime
+        uses: actions/cache@v4
+        with:
+          path: |
+            .haxelib/lime/git/ndll/Mac64
+            .haxelib/lime/git/ndll/MacArm64
+            .haxelib/lime/git/ndll/iPhone
+          key: lime-ndll-v3-ios-${{ steps.setup.outputs.lime-native }}
+
+      - name: Rebuild Lime for macOS tools
+        timeout-minutes: 60
+        if: steps.prebuilt-lime.outputs.ready != 'true' && steps.cache-lime.outputs.cache-hit != 'true'
+        run: |
+          bash .github/scripts/lime-submodules.sh .haxelib/lime/git
+          haxelib run lime rebuild mac -release -nocffi
+
+      - name: Rebuild Lime for iOS
+        timeout-minutes: 60
+        if: steps.prebuilt-lime.outputs.ready != 'true' && steps.cache-lime.outputs.cache-hit != 'true'
+        run: |
+          bash .github/scripts/lime-submodules.sh .haxelib/lime/git
+          haxelib run lime rebuild ios -release -nocffi
+
+      - name: Optimize Assets
+        uses: ./.github/actions/optimize-assets
+        with:
+          platform: ios
+          profile: mobile
+
+      - name: Populate .env
+        run: |
+          touch .env
+          echo "API_NG_APP_ID=" >> .env
+          echo "API_NG_ENC_KEY=" >> .env
+          echo "YOUTUBE_API_KEY=" >> .env
+
+      - name: Build unsigned IPA (target iOS 15)
+        run: haxelib run lime build ios -release -nosign -DGITHUB_BUILD -DNO_FEATURE_MOBILE_ADVERTISEMENTS -DNO_FEATURE_MOBILE_IAP $IOS_EXTRA_FLAGS
+
+      - name: Package IPA
+        run: |
+          app=$(find export/release/ios/build -type d -name "*.app" -path "*iphoneos*" | head -n 1)
+          if [ -z "$app" ]; then echo "Nenhum .app gerado"; exit 1; fi
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$app" Payload/
+          zip -qry MultiSlice-iOS15.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiSlice-iOS15-ipa
+          path: MultiSlice-iOS15.ipa
+          if-no-files-found: error
+          compression-level: 0

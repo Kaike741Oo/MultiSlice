@@ -118,6 +118,11 @@ class InitState extends FlxState
 
       funkin.util.mobile.DeviceSupport.init();
 
+      #if ios
+      // Keeps the iOS 15 dyld compatibility shim (missing iOS 16 UIKit symbol) linked.
+      funkin.util.mobile.IOS15CompatShim.ensure();
+      #end
+
       funkin.memory.MemoryManager.init();
       funkin.util.logging.LowMemoryGuard.init();
       funkin.util.logging.FreezeWatchdog.init();

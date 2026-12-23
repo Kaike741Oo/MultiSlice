@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xml>
+	<pragma once="true" />
+
+	<!-- iOS 15 dyld compatibility shim; only compiled for device builds -->
+	<files id="mobile-ios15compat" if="iphone">
+		<file name="${this_dir}/src/IOS15Compat.mm" />
+	</files>
+
+	<target id="haxe" if="iphone">
+		<files id="mobile-ios15compat" />
+	</target>
+</xml>

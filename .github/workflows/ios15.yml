@@ -29,15 +29,14 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Select newest Xcode
+      - name: Select compatible Xcode and disable newer mobile extensions
         run: |
+          echo "Available Xcode installations:"
+          ls -d /Applications/Xcode_*.app 2>/dev/null || true
           xcode=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
           if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode/Contents/Developer"; fi
-          xcodebuild -version
-          major=$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)
-          if [ "${major:-0}" -lt 26 ]; then
-            echo "IOS_EXTRA_FLAGS=-DNO_FEATURE_MOBILE_AGESIGNALS" >> "$GITHUB_ENV"
-          fi
+          xcodebuild -version || true
+          echo "IOS_EXTRA_FLAGS=-DNO_FEATURE_MOBILE_AGESIGNALS -DNO_FEATURE_MOBILE_IAR" >> "$GITHUB_ENV"
 
       - name: Setup MultiSlice
         id: setup
@@ -77,6 +76,25 @@ jobs:
           bash .github/scripts/lime-submodules.sh .haxelib/lime/git
           haxelib run lime rebuild ios -release -nocffi
 
+      - name: Patch SDL external-display constants for iOS 15
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          names = ("SDL_uikitappdelegate.m", "SDL_uikitviewcontroller.m")
+          files = [p for name in names for p in Path(".haxelib").rglob(name)]
+          changed = 0
+          for p in files:
+              old = "UIWindowSceneSessionRoleExternalDisplayNonInteractive"
+              new = '"UIWindowSceneSessionRoleExternalDisplayNonInteractive"'
+              text = p.read_text()
+              if old in text:
+                  p.write_text(text.replace(old, new))
+                  changed += 1
+                  print("Patched", p)
+          if changed == 0:
+              print("SDL external-display source not found yet; continuing")
+          PY
+
       - name: Optimize Assets
         uses: ./.github/actions/optimize-assets
         with:
@@ -97,7 +115,7 @@ jobs:
           import re
           files = list(Path(".haxelib").rglob("AgeSignalsBridge.swift"))
           if not files:
-              raise SystemExit("AgeSignalsBridge.swift nao encontrado em .haxelib")
+              print("AgeSignals extension disabled; skipping Swift patch")
           for p in files:
               s = p.read_text()
               pattern = r"if\s+#available\(iOS\s+27\.0,\s*\*\)\s*,\s*ageError\s*==\s*\.network\s*\{\s*completion\(nil,\s*nil,\s*nil\);\s*return;\s*\}\s*break;"

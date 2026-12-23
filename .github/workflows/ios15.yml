@@ -90,6 +90,24 @@ jobs:
           echo "API_NG_ENC_KEY=" >> .env
           echo "YOUTUBE_API_KEY=" >> .env
 
+      - name: Patch AgeSignals Swift for Xcode 26
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          files = list(Path(".haxelib").rglob("AgeSignalsBridge.swift"))
+          if not files:
+              raise SystemExit("AgeSignalsBridge.swift nao encontrado em .haxelib")
+          for p in files:
+              s = p.read_text()
+              pattern = r"if\s+#available\(iOS\s+27\.0,\s*\*\)\s*,\s*ageError\s*==\s*\.network\s*\{\s*completion\(nil,\s*nil,\s*nil\);\s*return;\s*\}\s*break;"
+              s2 = re.sub(pattern, "break;", s, flags=re.S)
+              if ".network" in s2:
+                  raise SystemExit("Falha ao remover referencia .network")
+              p.write_text(s2)
+              print("Patched", p)
+          PY
+
       - name: Build unsigned IPA (target iOS 15)
         run: haxelib run lime build ios -release -nosign -DGITHUB_BUILD -DNO_FEATURE_MOBILE_ADVERTISEMENTS -DNO_FEATURE_MOBILE_IAP $IOS_EXTRA_FLAGS
 
